@@ -15,7 +15,7 @@ synthetic or appropriately licensed public example.
 | Area | Candidate | Acceptance evidence |
 | --- | --- | --- |
 | Documentation | Clarify distinction between observed source facts and proposed business meanings in the public sample guide | One small sample showing a citation whose interpretation remains unknown/unapproved; doc links verified |
-| Fixtures | Add one SQL dialect/parser fixture for an alias, CTE, or simple CASE expression | Exact expected value lineage and separate selection/filter dependency; missing schema yields an explicit gap; no database execution |
+| Fixtures | Add one SQL dialect/parser fixture for an alias, CTE, simple CASE expression, or UNION ALL branches | Exact expected value lineage and separate selection/filter dependency; missing schema yields an explicit gap; no database execution |
 | Metadata | Add one synthetic dictionary example with identical short field names in different entities | Distinct entity identities, no auto-approved business meaning, evidence paths/lines valid |
 | SCIP | Add a narrowly scoped supported occurrence-range fixture | Expected document/symbol/reference and invalid-input test; no running compiler or downloading a language server |
 | CLI | Clarify one model-free stdio startup or missing-asset error | Reproduce with a fresh local state and synthetic source; actionable error with no credential/path disclosure |

@@ -1,4 +1,4 @@
-"""Synthetic SQL lineage fixtures for aliases, CTEs and CASE expressions.
+"""Synthetic SQL lineage fixtures for aliases, CTEs, CASE and UNION ALL.
 
 Every table, column and value in this module is invented for parser testing.
 No database is contacted and no statement is executed.
@@ -172,3 +172,31 @@ def test_missing_schema_leaves_ambiguous_alias_source_unknown():
         for field in row["fields"]
     }
     assert predicate_fields == {"is_active", "orders.id", "refunds.order_id"}
+
+
+def test_union_all_keeps_both_branch_sources():
+    result = analyze_sql(
+        """
+        SELECT o.order_total AS amount, o.customer_name AS party_name
+        FROM orders AS o
+        UNION ALL
+        SELECT r.refund_total AS amount, r.customer_name AS party_name
+        FROM refunds AS r
+        """,
+        schema={
+            "orders": {"order_total": "DECIMAL", "customer_name": "TEXT"},
+            "refunds": {"refund_total": "DECIMAL", "customer_name": "TEXT"},
+        },
+    )
+
+    assert result["status"] == "parsed"
+    assert result["statement_kinds"] == ["UNION"]
+    assert result["tables"] == ["orders", "refunds"]
+    assert result["outputs"] == ["amount", "party_name"]
+    lineage = lineage_by_output(result)
+    # Neither branch may be dropped: each output keeps both physical sources.
+    assert lineage["amount"]["sources"] == ["orders.order_total", "refunds.refund_total"]
+    assert lineage["party_name"]["sources"] == [
+        "orders.customer_name", "refunds.customer_name"]
+    assert all(row["status"] == "AST_CONFIRMED" for row in lineage.values())
+    assert all(row["statement"] == 0 for row in lineage.values())
