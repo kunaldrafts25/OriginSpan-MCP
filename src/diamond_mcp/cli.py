@@ -12,6 +12,21 @@ from .engine import Actor, Config
 from .service import DiscoveryService as Engine
 
 
+def _ensure_stderr_logging() -> None:
+    """Guarantee stdio MCP transport keeps stdout strictly protocol-only."""
+    import logging
+
+    root = logging.getLogger()
+    for handler in root.handlers:
+        if isinstance(handler, logging.StreamHandler) and getattr(handler, "stream", None) is sys.stdout:
+            handler.setStream(sys.stderr)
+    for logger in logging.Logger.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            for handler in logger.handlers:
+                if isinstance(handler, logging.StreamHandler) and getattr(handler, "stream", None) is sys.stdout:
+                    handler.setStream(sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="originspan", description="OriginSpan discovery MCP and offline analysis")
     parser.add_argument("--state", type=Path, help="State directory (or ORIGINSPAN_STATE; legacy DIAMOND_STATE supported)")
@@ -136,6 +151,7 @@ def main():
                 mcp = create_server(engine, verifier=verifier)
                 uvicorn.run(create_web(engine, mcp, verifier), host=args.host, port=args.port, access_log=False)
             else:
+                _ensure_stderr_logging()
                 # Project is explicit; MCP identity never carries review permission.
                 create_server(engine, Actor("local-ai-client", frozenset({args.project}))).run(transport="stdio")
             return
