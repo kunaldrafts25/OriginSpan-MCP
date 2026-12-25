@@ -1,10 +1,37 @@
-.venv
-.diamond
-.runtime
-artifacts
-.git
-__pycache__
-*.egg-info
-dist
+# Default-deny Docker build context: only reviewed source and build inputs
+# may enter the local Docker context. Synthetic or real env files, keys,
+# local state, and customer/pilot workspace data are excluded automatically.
+**
 
-.originspan/
+# Runtime and packaging inputs (Dockerfile, Dockerfile.render, Dockerfile.render-semantic, Dockerfile.package)
+!pyproject.toml
+!README_PYPI.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!requirements-semantic-tested.txt
+!src
+!src/**
+!demo
+!demo/**
+!.container-build
+!.container-build/*.whl
+
+# Test target and render validation inputs (Dockerfile test target)
+!tests
+!tests/**
+!scripts
+!scripts/**
+!render.yaml
+!Dockerfile.render
+!evaluations
+!evaluations/fixtures
+!evaluations/fixtures/**
+
+# Exclude generated caches, bytecode, and build metadata inside allowlisted trees
+**/__pycache__
+**/__pycache__/**
+**/*.py[cod]
+**/*.egg-info
+**/*.egg-info/**
+**/.pytest_cache
+**/.pytest_cache/**
