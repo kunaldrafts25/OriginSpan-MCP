@@ -135,7 +135,7 @@ def test_stdio_cli_stdout_is_protocol_only_and_json_logs_go_to_stderr(tmp_path: 
             }
         )
     finally:
-        proc.stdin.close()
+        # communicate() flushes and closes stdin itself, sending EOF so the server exits.
         remaining_stdout, stderr_text = proc.communicate(timeout=20)
         raw_stdout_lines.append(remaining_stdout)
 
