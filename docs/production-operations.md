@@ -42,9 +42,13 @@ docker build --target production -t originspan-mcp:0.3.0 .
 docker compose -f infrastructure/compose.production.yaml -f infrastructure/compose.edge.yaml up -d --scale worker=4
 ```
 
-For local neural inference inside containers, build with
+The default container build uses `ORIGINSPAN_EXTRAS=postgres` (model-free). For
+local neural inference inside containers, build with
 `--build-arg ORIGINSPAN_EXTRAS=postgres,semantic`, mount the approved model at the
 same path in API and worker containers, and set `ORIGINSPAN_MODEL_PATH` consistently.
+The legacy `DIAMOND_EXTRAS` build argument is retained as a compatible alias;
+passing conflicting values for `ORIGINSPAN_EXTRAS` and `DIAMOND_EXTRAS` fails the
+build.
 Weights are not embedded in the base image. API model warmup is asynchronous;
 tools report WARMING rather than silently calling another provider.
 
