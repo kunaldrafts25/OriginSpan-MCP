@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .compat import getenv, required
 import argparse
+from importlib.metadata import PackageNotFoundError, version
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,11 @@ from .service import DiscoveryService as Engine
 
 def main():
     parser = argparse.ArgumentParser(prog="originspan", description="OriginSpan discovery MCP and offline analysis")
+    try:
+        package_version = version("originspan-mcp")
+    except PackageNotFoundError:
+        from . import __version__ as package_version
+    parser.add_argument("--version", action="version", version=package_version)
     parser.add_argument("--state", type=Path, help="State directory (or ORIGINSPAN_STATE; legacy DIAMOND_STATE supported)")
     parser.add_argument("--root", type=Path, action="append", help="Trusted local source root; repeatable")
     parser.add_argument("--project", default=getenv("DIAMOND_PROJECT", "local"))

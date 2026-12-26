@@ -58,6 +58,8 @@ python -m pip install originspan-mcp==0.5.2rc4
 originspan --help
 ```
 
+Run `originspan --version`, `diamond --version` or `python -m originspan --version` to print the installed version without initializing a state directory.
+
 Register and analyze an approved repository. Replace the example path and `APPLICATION_ID` with the ID returned by registration:
 
 ```console
