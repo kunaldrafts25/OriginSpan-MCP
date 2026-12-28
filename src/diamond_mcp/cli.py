@@ -24,6 +24,13 @@ def main():
     parser.add_argument("--root", type=Path, action="append", help="Trusted local source root; repeatable")
     parser.add_argument("--project", default=getenv("DIAMOND_PROJECT", "local"))
     commands = parser.add_subparsers(dest="command", required=True)
+    impact = commands.add_parser("impact", help="Preview a PostgreSQL column change against explicit SQL files")
+    source = impact.add_mutually_exclusive_group(required=True)
+    source.add_argument("--migration", type=Path)
+    source.add_argument("--base", help="Compare from the merge base of this revision and HEAD")
+    impact.add_argument("--head", help="Committed comparison target (default HEAD)")
+    impact.add_argument("--format", choices=("text", "json"), default="text")
+    impact.add_argument("queries", type=Path, nargs="*", help="Post-change SELECT files for the same database")
     migration = commands.add_parser("migrate", help="Initialize/version the production catalog (run before shared servers)")
     migration.add_argument("--native-scoped", action="store_true",
                            help="Explicitly provision static scoped-native vector schema (PostgreSQL only)")
@@ -74,6 +81,19 @@ def main():
     add_commands(commands)
     args = parser.parse_args()
     try:
+        if args.command == "impact":
+            from .sql_impact import compare, render
+            if args.base is not None:
+                if args.queries:
+                    parser.error("--base discovers queries automatically")
+                from .git_impact import compare_revisions
+                report = compare_revisions(Path.cwd(), args.base, args.head or "HEAD")
+            else:
+                if args.head is not None or not args.queries:
+                    parser.error("--migration requires query files and does not use --head")
+                report = compare(args.migration, args.queries)
+            print(json.dumps(report, indent=2) if args.format == "json" else render(report))
+            return
         if args.command in {"models", "discover", "escalation-export", "evaluate-offline"}:
             from .offline.cli import execute
             execute(args)

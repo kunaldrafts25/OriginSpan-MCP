@@ -99,3 +99,27 @@ def test_startup_errors_do_not_disclose_database_credentials(tmp_path):
     assert result.returncode == 1
     assert "secret-password" not in result.stderr
     assert json.loads(result.stderr)["event"] == "hosted_start_failed"
+
+
+@pytest.mark.parametrize("token,port", [
+    ("Bearer synthetic invalid fixture", "10000"),
+    ("synthetic_bearer_fixture_" + "x" * 32, "0"),
+])
+def test_failed_demo_startup_does_not_disclose_bearer_value(tmp_path, token, port):
+    # Only inherit platform/runtime paths, not unrelated credentials or settings.
+    runtime_env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "PATH", "PYTHONPATH")
+                   if key in os.environ}
+    env = {**runtime_env, **settings(tmp_path),
+           "ORIGINSPAN_STORAGE_MODE": "sqlite-demo",
+           "ORIGINSPAN_AUTH_MODE": "demo-token",
+           "ORIGINSPAN_DEMO_TOKEN": token,
+           "ORIGINSPAN_PGVECTOR": "false", "ORIGINSPAN_PROJECT": "demo", "PORT": port}
+    result = subprocess.run([sys.executable, "-m", "diamond_mcp.hosted"], env=env,
+                            capture_output=True, text=True, timeout=15)
+
+    assert result.returncode == 1
+    assert token not in result.stdout and token not in result.stderr
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["event"] == "hosted_start_failed"
+    assert diagnostic["stage"] == "configuration"
+    assert diagnostic["code"] == "CONFIGURATION_INVALID"

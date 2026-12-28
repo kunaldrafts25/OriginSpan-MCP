@@ -115,6 +115,39 @@ upload an approved source ZIP, start an analysis, then poll it to completion.
 Shared clients cannot register a path on your PC. ZIP imports retain their
 50 MB archive bound; larger inputs require approved operator-managed snapshots.
 
+For a deliberately configured fixed-token demo, use the VS Code editor-managed
+MCP configuration's password input rather than storing the bearer value in JSON:
+
+```json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "originspan-token",
+      "description": "OriginSpan demo access token",
+      "password": true
+    }
+  ],
+  "servers": {
+    "originspan-demo": {
+      "type": "http",
+      "url": "https://YOUR-SERVICE.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:originspan-token}"
+      }
+    }
+  }
+}
+```
+
+This example applies to the editor-managed VS Code client, not the native
+Copilot harness; see the [MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+for supported credential inputs and environment-variable references in each
+harness. Prefer provider sign-in for OIDC deployments. Keep the token out of
+source control, command arguments, screenshots, and shared diagnostic logs.
+If startup fails, share only the sanitized error code and stage; remove any
+client-side authorization headers or secret values before sharing logs.
+
 For CLI upload, set `ORIGINSPAN_ACCESS_TOKEN` in your local terminal and run:
 
 ```powershell

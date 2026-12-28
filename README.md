@@ -1,8 +1,8 @@
-# 🧭 OriginSpan MCP
+# OriginSpan MCP
 
-**A field named `C_ID` deserves more context than a confident guess.**
+**Understand an unfamiliar codebase. Trace a field. Find what a change could break.**
 
-Explore what an application does, what talks to what, where fields appear, and how SQL transforms them. OriginSpan brings source references, recorded relationships and visible gaps to the investigation.
+OriginSpan is a local-first code and data exploration tool. It indexes source files, schemas and configuration so you can investigate an application from the command line, a local viewer or a Model Context Protocol (MCP) client. Its SQL impact preview checks committed queries for references to renamed or dropped columns.
 
 [![PyPI](https://img.shields.io/badge/PyPI-releases-3776AB)](https://pypi.org/project/originspan-mcp/#history)
 [![Release](https://img.shields.io/badge/Pilot_releases-available-008080)](https://github.com/kunaldrafts25/OriginSpan-MCP/releases)
@@ -12,24 +12,103 @@ Explore what an application does, what talks to what, where fields appear, and h
 [![PyPI downloads per month](https://img.shields.io/pypi/dm/originspan-mcp?label=PyPI%20downloads%2Fmonth)](https://pypistats.org/packages/originspan-mcp)
 [![GitHub release asset downloads](https://img.shields.io/github/downloads/kunaldrafts25/OriginSpan-MCP/total?label=release%20asset%20downloads)](https://github.com/kunaldrafts25/OriginSpan-MCP/releases)
 
-Use it with **Copilot or another MCP client**, or generate reports through the **optional local-model workflow**. The MCP evidence server itself does not require a model subscription.
+[Try the CLI](#try-a-column-rename) · [Compare branches](#review-a-branch) · [Connect an MCP client](#pick-your-route) · [Performance](#performance) · [Roadmap](#roadmap)
 
-**Status: Alpha / pilot prerelease.** The independently [verified 0.5.2rc4 Python wheel](https://pypi.org/project/originspan-mcp/0.5.2rc4/) is published with [signed build provenance](https://github.com/kunaldrafts25/OriginSpan-MCP/attestations/85845040). See the [official PyPI history](https://pypi.org/project/originspan-mcp/#history) for newer published wheels; source metadata alone does not establish publication. The Windows offline bundle and historical container example below are pinned separately to `0.5.2rc2`. See the [rc4 notes](docs/release-v0.5.2rc4.md) for qualification limits. Business accuracy and production capacity still require qualification.
+## Why OriginSpan exists
 
-[Get started](#pick-your-route) · [See the evidence](#the-numbers-with-their-context) · [Explore the docs](#keep-exploring)
+A pull request can change one line of SQL and leave a broken report in a file nobody touched. Searching for the column name also turns up unrelated tables and output aliases. A reviewer needs to know **which reference still reads the old column, where it lives, and what remains uncertain**.
 
-## Follow the evidence
+That same problem comes up when joining a team or asking an AI assistant how a service works. OriginSpan keeps the source location attached to the answer so you can check it yourself.
 
-| Your question | What OriginSpan brings |
+| Start with a question | Use | What you get |
+| --- | --- | --- |
+| Which reports still read the old column? | `originspan impact` | A list of potential stale reads with file and line, plus coverage gaps |
+| Where does this field come from? | SQL lineage | Source columns and transformations, separated from joins and filters |
+| What talks to this service? | Architecture explorer | Declared relationships, configuration evidence and diagrams |
+| Can my coding assistant explain this code? | MCP server | Searchable snapshots and citations for follow-up questions |
+
+**Alpha preview.** Core analysis runs without an AI subscription or a live database. Use the source checkout for change impact. The published pilot instructions below cover application discovery.
+
+## Try a column rename
+
+**Source preview** · Install from this checkout with Python 3.12+ in a fresh virtual environment. The older pilot wheel below predates this command.
+
+```sh
+git clone https://github.com/kunaldrafts25/OriginSpan-MCP.git
+cd OriginSpan-MCP
+python -m pip install .
+```
+
+Save these two files in the current directory.
+
+```sql
+-- change.sql
+ALTER TABLE orders RENAME COLUMN customer_id TO buyer_id;
+```
+
+```sql
+-- report.sql
+SELECT customer_id FROM orders;
+SELECT customer_id FROM customers;
+```
+
+```sh
+originspan impact --migration change.sql report.sql
+```
+
+The check points to the query in `orders` and ignores the same column name in `customers`.
+
+```text
+change.sql:2  orders.customer_id  (proposed rename to buyer_id)
+Potential stale reads: 1
+  report.sql:2
+Coverage: supplied SQL only. Advisory only. No runtime verification.
+```
+
+Try replacing line 2 of `report.sql` with `SELECT buyer_id AS customer_id FROM orders;` and run again. The alias keeps the output name while reading the new column.
+
+```mermaid
+flowchart TD
+    A["Rename orders.customer_id to buyer_id"] --> B["Check SQL consumers"]
+    B --> C["orders.customer_id"]
+    B --> D["customers.customer_id"]
+    B --> E["SELECT *"]
+    C --> F["Review the cited read"]
+    D --> G["Different table"]
+    E --> H["Coverage gap"]
+```
+
+[Supported SQL and limitations](docs/sql-impact-preview.md) · Results are advisory. The preview assumes one database and search path. A missing finding cannot establish deployment safety.
+
+## Review a branch
+
+When a branch adds one SQL migration under `migrations/`, compare it to a local target ref. OriginSpan resolves the merge base, then checks committed SQL consumers at the branch tip, **including files the PR never touched**.
+
+```sh
+originspan impact --base origin/main --head HEAD --format json
+```
+
+Run this in an approved checkout with both revisions available. Uncommitted edits are excluded. [Git scope and limits](docs/sql-impact-preview.md#compare-git-revisions-automatically) · [Reproduce the performance baseline](docs/impact-baseline.md)
+
+
+## Roadmap
+
+We want a developer to start with one changed field and follow it all the way to the code that reads it and the API that exposes it. Every step should link to a specific source revision. When a connection depends on runtime behavior, the report should explain what still needs checking.
+
+| Stage | Scope |
 | --- | --- |
-| “What does this application actually do?” | Purpose documentation, APIs and related source evidence. |
-| “What talks to what?” | Source/configuration dependencies and Mermaid architecture views. |
-| “Where does this field show up?” | Field declarations, usages, related entities and vocabulary context. |
-| “Customer, contract or correlation ID?” | Context for interpretation, competing evidence and unresolved outcomes. |
-| “How did this SQL result get calculated?” | Query inventory, transformations, value lineage and separate selection dependencies. |
-| “Can someone check that explanation?” | Snapshot-scoped references, unapproved suggestions and review history. |
+| Available in the source preview | One PostgreSQL migration, single-table SQL reads, automatic Git comparison, text and JSON output |
+| Next | Distinguish newly broken queries from existing issues and surface risks during a rolling deployment |
+| Planned | Connect explicit Java persistence mappings to schema changes and show findings in pull requests |
+| Longer term | Trace verified paths across API contracts and repositories |
 
-A declaration is an observed fact. A proposed business meaning is an interpretation. OriginSpan keeps those distinctions visible; a valid citation alone does not establish business correctness.
+[Follow the change review roadmap](https://github.com/kunaldrafts25/OriginSpan-MCP/issues/156)
+
+## Performance
+
+On a synthetic Linux fixture with 500 SQL reports and one migration, Git comparison took **0.68 seconds** at the median of five runs. Building the broader application index took **9.40 seconds** in the second run. These are separate operations. Reanalyzing after one edit took 6.32 seconds, so incremental performance is a focus for the next iteration.
+
+[Raw measurements, hardware, memory and reproduction steps](docs/impact-baseline.md)
 
 ## Under the hood
 
@@ -46,6 +125,14 @@ flowchart LR
 Parsing records source facts. Retrieval gathers relevant evidence and relationships. The selected AI interprets business context. Unknowns remain unknown until more evidence or a reviewer resolves them.
 
 The index persists between questions. One user prompt can orchestrate several bounded tool calls; the whole repository does not need to enter one model prompt.
+
+## Installation and release status
+
+Use it with **Copilot or another MCP client**, or generate reports through the **optional local-model workflow**. The MCP evidence server itself does not require a model subscription.
+
+**Status: Alpha / pilot prerelease.** The independently [verified 0.5.2rc4 Python wheel](https://pypi.org/project/originspan-mcp/0.5.2rc4/) is published with [signed build provenance](https://github.com/kunaldrafts25/OriginSpan-MCP/attestations/85845040). See the [official PyPI history](https://pypi.org/project/originspan-mcp/#history) for newer published wheels; source metadata alone does not establish publication. The Windows offline bundle and historical container example below are pinned separately to `0.5.2rc2`. See the [rc4 notes](docs/release-v0.5.2rc4.md) for qualification limits. Business accuracy and production capacity still require qualification.
+
+[Get started](#pick-your-route) · [See the evidence](#the-numbers-with-their-context) · [Explore the docs](#keep-exploring)
 
 ## Pick your route
 
@@ -93,9 +180,9 @@ After registration and analysis, try this in your MCP client:
 Use OriginSpan MCP as the application evidence source.
 In project demo, locate MyApp and use its latest completed analysis.
 
-Explain the application, draw its architecture in Mermaid, and find
-demographic-related fields. Explain representative SQL transformations,
-value lineage and join/filter dependencies where evidence exists.
+Draw a Mermaid diagram of the services and their declared dependencies.
+Choose one SQL result column and trace its value back to the source.
+Show which joins and filters affect the rows separately.
 
 Follow relevant evidence and result pages. Cite file locations.
 Separate confirmed source facts from interpretations and unresolved meaning.
@@ -181,10 +268,6 @@ See [project activity metrics](docs/PROJECT_ACTIVITY.md) for the meaning and lim
 
 Good issue reports include the version, language/framework, sanitized source pattern, expected evidence and actual result. A tiny reproducible example beats a mystery screenshot.
 
-Want to contribute? Start with the [contribution guide](CONTRIBUTING.md) and [candidate roadmap](docs/CONTRIBUTOR-ROADMAP.md). Read the [security policy](SECURITY.md) for private reporting; never include vulnerability details in public issues.
+Read the [security policy](SECURITY.md) for private reporting.
 
-## Built by Kunal Singh
-
-Created and maintained by **[Kunal Singh](https://github.com/kunaldrafts25)**.
-
-**Copyright 2026 Kunal Singh.** Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md). Dependencies, model/runtime assets and public samples retain their own licenses and copyright notices.
+**Copyright 2026 Kunal Singh.** Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md).
