@@ -254,7 +254,7 @@ class DiscoveryService(LegacyEngine):
             with self.store.engine.connect() as conn:
                 vocabulary=conn.execute(select(interpretations.c.payload).where(self.catalog.scope(interpretations,project,app,analysis),
                     interpretations.c.status=="ACCEPTED",or_(*[func.lower(interpretations.c.meaning).contains(t,autoescape=True) for t in tokens(query)[:30]]))
-                    .limit(100)).scalars()
+                    .order_by(interpretations.c.id.asc()).limit(100)).scalars()
                 channels["reviewed_vocabulary"]=list(dict.fromkeys(r for raw in vocabulary for r in json.loads(raw)["evidence_ids"]))[:150]
             channel_states["reviewed_vocabulary"] = "active" if channels["reviewed_vocabulary"] else "empty"
         initial = fuse_candidates(channels, mode=mode, channel_states=channel_states)

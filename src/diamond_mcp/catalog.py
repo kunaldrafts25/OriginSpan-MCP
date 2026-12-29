@@ -262,7 +262,7 @@ class Catalog:
         with self.engine.connect() as conn:
             if self.engine.dialect.name == "sqlite":
                 query = " OR ".join('"' + t.replace('"', '""') + '"' for t in terms[:60])
-                rows = conn.execute(text("SELECT id FROM d3_fts WHERE project=:p AND app=:a AND job=:j AND body MATCH :q ORDER BY bm25(d3_fts) LIMIT :n"),
+                rows = conn.execute(text("SELECT id FROM d3_fts WHERE project=:p AND app=:a AND job=:j AND body MATCH :q ORDER BY bm25(d3_fts), id ASC LIMIT :n"),
                                     dict(p=project, a=app, j=job, q=query, n=limit))
             else:
                 query = " | ".join(t.replace("'", "") for t in terms[:60])

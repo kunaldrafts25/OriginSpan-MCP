@@ -373,3 +373,218 @@ def test_service_search_exposes_ranked_channel_provenance_and_absent_channels(tm
     # Equal-score vector ties ([1.0, 0.0] for c_a1, c_a2, c_b1) break deterministically by ascending ID.
     assert [f["id"] for f in semantic_vec["findings"]] == ["c_a1", "c_a2", "c_b1", "c_c1"]
 
+
+def test_sqlite_lexical_and_accepted_vocabulary_tie_breaking_and_legacy_delegation(tmp_path):
+    """Equal-score SQLite lexical rows and accepted-vocabulary rows must be insertion-order independent,
+    and legacy analyses must continue delegating to LegacyEngine without retrieval_summary.
+    """
+    from sqlalchemy import text, update
+    from diamond_mcp.catalog import chunks, interpretations, jobs
+    from diamond_mcp.corpus import normalize
+    from diamond_mcp.service import DiscoveryService
+
+    def seed_ordered(state_dir, *, reverse_insert: bool):
+        svc = DiscoveryService(Config(state_dir, (tmp_path,)))
+        app_id = svc.register(AI, "p", "OrderedApp")["id"]
+        job_id = svc.catalog.create_job(
+            "p",
+            app_id,
+            "synthetic://ordered",
+            {
+                "actor": AI.subject,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "index_version": "test-fixture",
+                "neural_profile": None,
+            },
+        )
+        row_specs = [
+            ("c_1", "alpha.py", "sharedtoken equal body"),
+            ("c_2", "beta.py", "sharedtoken equal body"),
+            ("c_3", "gamma.py", "sharedtoken equal body"),
+        ]
+        interp_specs = [
+            ("i_1", "sharedtoken meaning", ["c_2"]),
+            ("i_2", "sharedtoken meaning", ["c_1"]),
+            ("i_3", "sharedtoken meaning", ["c_3"]),
+        ]
+        if reverse_insert:
+            row_specs = list(reversed(row_specs))
+            interp_specs = list(reversed(interp_specs))
+        with svc.store.engine.begin() as conn:
+            for cid, file_path, body in row_specs:
+                item = {
+                    "id": cid,
+                    "application_id": app_id,
+                    "analysis_id": job_id,
+                    "file": file_path,
+                    "line": 1,
+                    "name": cid,
+                    "kind": "declared_schema_field",
+                    "description": body,
+                }
+                conn.execute(
+                    chunks.insert().values(
+                        project="p",
+                        app=app_id,
+                        job=job_id,
+                        id=cid,
+                        file=file_path,
+                        name=cid,
+                        alias=normalize(cid),
+                        kind="declared_schema_field",
+                        body=body,
+                        payload=json.dumps(item),
+                        vector=None,
+                        entity="",
+                    )
+                )
+                conn.execute(
+                    text("INSERT INTO d3_fts (project, app, job, id, body) VALUES (:p, :a, :j, :id, :body)"),
+                    {"p": "p", "a": app_id, "j": job_id, "id": cid, "body": body},
+                )
+            for iid, meaning, ev_ids in interp_specs:
+                conn.execute(
+                    interpretations.insert().values(
+                        project="p",
+                        app=app_id,
+                        job=job_id,
+                        id=iid,
+                        status="ACCEPTED",
+                        subject_alias="shared_alias",
+                        meaning=meaning,
+                        payload=json.dumps({"id": iid, "meaning": meaning, "evidence_ids": ev_ids}),
+                    )
+                )
+            conn.execute(update(jobs).where(jobs.c.id == job_id).values(state="COMPLETED"))
+        return svc, app_id, job_id
+
+    svc_fwd, app_fwd, job_fwd = seed_ordered(tmp_path / "fwd", reverse_insert=False)
+    svc_rev, app_rev, job_rev = seed_ordered(tmp_path / "rev", reverse_insert=True)
+
+    lex_fwd = svc_fwd.search(AI, "p", app_fwd, job_fwd, "sharedtoken", mode="lexical")
+    lex_rev = svc_rev.search(AI, "p", app_rev, job_rev, "sharedtoken", mode="lexical")
+    assert [f["id"] for f in lex_fwd["findings"]] == ["c_1", "c_2", "c_3"]
+    assert [f["id"] for f in lex_rev["findings"]] == ["c_1", "c_2", "c_3"]
+    assert lex_fwd["retrieval_summary"] == lex_rev["retrieval_summary"]
+
+    hyb_fwd = svc_fwd.search(AI, "p", app_fwd, job_fwd, "sharedtoken", mode="hybrid")
+    hyb_rev = svc_rev.search(AI, "p", app_rev, job_rev, "sharedtoken", mode="hybrid")
+    assert hyb_fwd["retrieval_summary"]["channels"]["reviewed_vocabulary"] == {
+        "status": "active",
+        "weight": 1.5,
+        "candidate_count": 3,
+    }
+    assert hyb_fwd["retrieval_summary"] == hyb_rev["retrieval_summary"]
+    assert [f["id"] for f in hyb_fwd["findings"]] == [f["id"] for f in hyb_rev["findings"]]
+
+    # Legacy analyses (absent from d3_jobs) delegate directly to LegacyEngine without retrieval_summary.
+    src_dir = tmp_path / "legacy_src"
+    src_dir.mkdir()
+    (src_dir / "mod.py").write_text("class LegacyModel:\n    legacy_token = 1\n")
+    legacy_state = tmp_path / "legacy_state"
+    legacy_engine = Engine(Config(legacy_state, (src_dir,)))
+    legacy_app = legacy_engine.register(AI, "p", "LegacyApp", src_dir)["id"]
+    legacy_job = legacy_engine.start(AI, "p", legacy_app, background=False)
+    assert legacy_job["status"] == "COMPLETED"
+    svc_legacy = DiscoveryService(Config(legacy_state, (src_dir,)))
+    legacy_res = svc_legacy.search(AI, "p", legacy_app, legacy_job["id"], "legacy_token", mode="lexical")
+    assert "retrieval_summary" not in legacy_res
+    assert legacy_res["findings"]
+
+
+def test_sqlite_lexical_and_accepted_vocabulary_cutoff_determinism_over_limit(tmp_path):
+    """Exercise the LIMIT 150 SQLite lexical cutoff and LIMIT 100 accepted-vocabulary cutoff
+    with >150 and >100 equal-score rows inserted in forward vs reversed order.
+    """
+    from sqlalchemy import text, update
+    from diamond_mcp.catalog import chunks, interpretations, jobs
+    from diamond_mcp.corpus import normalize
+    from diamond_mcp.service import DiscoveryService
+
+    def seed_over_limit(state_dir, *, reverse_insert: bool):
+        svc = DiscoveryService(Config(state_dir, (tmp_path,)))
+        app_id = svc.register(AI, "p", "CutoffApp")["id"]
+        job_id = svc.catalog.create_job(
+            "p",
+            app_id,
+            "synthetic://cutoff",
+            {
+                "actor": AI.subject,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "index_version": "test-fixture",
+                "neural_profile": None,
+            },
+        )
+        # 160 equal-score lexical chunks (> LIMIT 150) and 115 ACCEPTED interpretations (> LIMIT 100)
+        chunk_specs = [(f"c_{i:03d}", f"f_{i:03d}.py", "cutofftoken identical body") for i in range(160)]
+        interp_specs = [(f"i_{i:03d}", "cutofftoken meaning", [f"c_{i:03d}"]) for i in range(115)]
+        if reverse_insert:
+            chunk_specs = list(reversed(chunk_specs))
+            interp_specs = list(reversed(interp_specs))
+        with svc.store.engine.begin() as conn:
+            for cid, file_path, body in chunk_specs:
+                item = {
+                    "id": cid,
+                    "application_id": app_id,
+                    "analysis_id": job_id,
+                    "file": file_path,
+                    "line": 1,
+                    "name": cid,
+                    "kind": "declared_schema_field",
+                    "description": body,
+                }
+                conn.execute(
+                    chunks.insert().values(
+                        project="p",
+                        app=app_id,
+                        job=job_id,
+                        id=cid,
+                        file=file_path,
+                        name=cid,
+                        alias=normalize(cid),
+                        kind="declared_schema_field",
+                        body=body,
+                        payload=json.dumps(item),
+                        vector=None,
+                        entity="",
+                    )
+                )
+                conn.execute(
+                    text("INSERT INTO d3_fts (project, app, job, id, body) VALUES (:p, :a, :j, :id, :body)"),
+                    {"p": "p", "a": app_id, "j": job_id, "id": cid, "body": body},
+                )
+            for iid, meaning, ev_ids in interp_specs:
+                conn.execute(
+                    interpretations.insert().values(
+                        project="p",
+                        app=app_id,
+                        job=job_id,
+                        id=iid,
+                        status="ACCEPTED",
+                        subject_alias="shared_alias",
+                        meaning=meaning,
+                        payload=json.dumps({"id": iid, "meaning": meaning, "evidence_ids": ev_ids}),
+                    )
+                )
+            conn.execute(update(jobs).where(jobs.c.id == job_id).values(state="COMPLETED"))
+        return svc, app_id, job_id
+
+    svc_fwd, app_fwd, job_fwd = seed_over_limit(tmp_path / "fwd_cut", reverse_insert=False)
+    svc_rev, app_rev, job_rev = seed_over_limit(tmp_path / "rev_cut", reverse_insert=True)
+
+    # 1) SQLite lexical LIMIT 150 returns the exact same 150 IDs (c_000..c_149) regardless of insertion order.
+    lex_fwd = svc_fwd.catalog.lexical("p", app_fwd, job_fwd, ["cutofftoken"], limit=150)
+    lex_rev = svc_rev.catalog.lexical("p", app_rev, job_rev, ["cutofftoken"], limit=150)
+    expected_lex = [f"c_{i:03d}" for i in range(150)]
+    assert lex_fwd == expected_lex
+    assert lex_rev == expected_lex
+
+    # 2) Hybrid search exercises BOTH LIMIT 150 lexical AND LIMIT 100 accepted-vocabulary cutoffs identically.
+    hyb_fwd = svc_fwd.search(AI, "p", app_fwd, job_fwd, "cutofftoken", mode="hybrid", limit=20)
+    hyb_rev = svc_rev.search(AI, "p", app_rev, job_rev, "cutofftoken", mode="hybrid", limit=20)
+    assert hyb_fwd["retrieval_summary"]["channels"]["full_text"]["candidate_count"] == 150
+    assert hyb_fwd["retrieval_summary"]["channels"]["reviewed_vocabulary"]["candidate_count"] == 100
+    assert hyb_fwd["retrieval_summary"] == hyb_rev["retrieval_summary"]
+    assert [f["id"] for f in hyb_fwd["findings"]] == [f"c_{i:03d}" for i in range(20)]
+    assert [f["id"] for f in hyb_rev["findings"]] == [f"c_{i:03d}" for i in range(20)]
+
