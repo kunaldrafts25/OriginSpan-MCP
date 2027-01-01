@@ -1,3 +1,4 @@
+from importlib.metadata import version
 from pathlib import Path
 import subprocess
 import sys
@@ -54,6 +55,16 @@ def test_old_hosted_environment_is_normalized_to_current_settings(tmp_path):
     assert env["ORIGINSPAN_DATABASE_URL"].startswith("postgresql+psycopg://")
     assert env["ORIGINSPAN_STATE"] == str(tmp_path)
     assert env["ORIGINSPAN_EXTERNAL_WORKERS"] == "true"
+
+
+@pytest.mark.parametrize("command", [["originspan"], ["diamond"], [sys.executable, "-m", "originspan"]])
+def test_cli_version_without_state(command, tmp_path, monkeypatch):
+    monkeypatch.delenv("ORIGINSPAN_STATE", raising=False)
+    monkeypatch.delenv("DIAMOND_STATE", raising=False)
+    result = subprocess.run([*command, "--version"], cwd=tmp_path, capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == version("originspan-mcp")
+    assert not list(tmp_path.iterdir())
 
 
 def test_public_module_and_viewer_use_originspan():
