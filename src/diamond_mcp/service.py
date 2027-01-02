@@ -17,7 +17,7 @@ from sqlalchemy import select, update, func, or_, and_
 from .engine import Engine as LegacyEngine, Config, Actor
 from .catalog import Catalog, jobs, tasks, files, chunks, units, edges,interpretations
 from .pipeline import Pipeline,EXTRACTION_VERSION
-from .retrieval import Retrieval
+from .retrieval import CHANNEL_ORDER, Retrieval, fuse_candidates
 from .queue_backend import SCOPED_QUEUE
 from .scoped_vectors import ScopedNativeVectors, job_metadata
 from .corpus import normalize, tokens
@@ -224,48 +224,73 @@ class DiscoveryService(LegacyEngine):
                 and neural["available"] and not self.embeddings):
             raise ValueError("Configured scoped-native model is unavailable; operator action required")
         channels, limitations = {}, []
+        channel_states = {channel: "not_requested" for channel in CHANNEL_ORDER}
         if excerpts and not self.app(actor,project,app)["snippets"]:
             excerpts = False
             limitations.append("Source excerpts are not permitted; authorized metadata results returned instead")
         if mode in {"exact","hybrid"}:
             channels["exact_alias"] = self.catalog.exact(project,app,analysis,normalize(query))
+            channel_states["exact_alias"] = "active" if channels["exact_alias"] else "empty"
         if mode in {"lexical","hybrid"}:
             channels["full_text"] = self.catalog.lexical(project,app,analysis,tokens(query))
+            channel_states["full_text"] = "active" if channels["full_text"] else "empty"
         if mode in {"semantic","hybrid"}:
-            if self._semantic_warming or self._semantic_error:
-                limitations.append("Local neural model is warming; retry shortly" if self._semantic_warming else "Local model initialization failed; operator action required")
+            if self._semantic_warming:
+                channel_states["neural"] = "warming"
+                limitations.append("Local neural model is warming; retry shortly")
+            elif self._semantic_error:
+                channel_states["neural"] = "error"
+                limitations.append("Local model initialization failed; operator action required")
             elif self.embeddings and neural["available"]:
                 if neural["profile"] != self.embeddings.profile:
                     raise ValueError("Configured model profile differs from the published index")
                 channels["neural"] = self.retrieval.vectors(project,app,analysis,
                     self.embeddings.encode([query],query=True)[0], profile=self.embeddings.profile)
+                channel_states["neural"] = "active" if channels["neural"] else "empty"
             else:
+                channel_states["neural"] = "unavailable"
                 limitations.append("Neural retrieval unavailable; no remote provider called")
         if mode == "hybrid":
             with self.store.engine.connect() as conn:
                 vocabulary=conn.execute(select(interpretations.c.payload).where(self.catalog.scope(interpretations,project,app,analysis),
                     interpretations.c.status=="ACCEPTED",or_(*[func.lower(interpretations.c.meaning).contains(t,autoescape=True) for t in tokens(query)[:30]]))
-                    .limit(100)).scalars()
+                    .order_by(interpretations.c.id.asc()).limit(100)).scalars()
                 channels["reviewed_vocabulary"]=list(dict.fromkeys(r for raw in vocabulary for r in json.loads(raw)["evidence_ids"]))[:150]
-        scores, provenance = {}, {}
-        for channel, ids in channels.items():
-            for rank,id_ in enumerate(ids,1):
-                scores[id_] = scores.get(id_,0) + (1.5 if channel in {"exact_alias","reviewed_vocabulary"} else 1)/(60+rank)
-                provenance.setdefault(id_,[]).append(dict(channel=channel,rank=rank))
-        ordered = sorted(scores,key=lambda id_:(-scores[id_],id_))
-        lookup = {i["id"]:i for i in self.catalog.get_chunks(project,app,analysis,ordered,limit=500)}
+            channel_states["reviewed_vocabulary"] = "active" if channels["reviewed_vocabulary"] else "empty"
+        initial = fuse_candidates(channels, mode=mode, channel_states=channel_states)
+        lookup = {i["id"]:i for i in self.catalog.get_chunks(project,app,analysis,initial["ordered"],limit=500)}
         # Round-robin file diversification preserves all bounded candidates while
         # preventing twenty near-identical fields from occupying the first page.
-        if mode == "hybrid":
-            groups = {}
-            for id_ in ordered:
-                if id_ in lookup:
-                    groups.setdefault(lookup[id_]["file"],[]).append(id_)
-            ordered = [value for level in range(max((len(v) for v in groups.values()),default=0))
-                       for values in groups.values() for value in values[level:level+1]]
+        fused = (
+            fuse_candidates(
+                channels,
+                mode=mode,
+                files_by_id={id_: item["file"] for id_, item in lookup.items()},
+                channel_states=channel_states,
+            )
+            if mode == "hybrid"
+            else initial
+        )
+        ordered = fused["ordered"]
+        scores = fused["scores"]
+        provenance = fused["provenance"]
         chosen = [id_ for id_ in ordered[offset:offset+limit] if id_ in lookup]
+        retrieval_summary = {
+            **fused["summary"],
+            "page_ranks": [
+                {
+                    "id": id_,
+                    "rank": fused["ranks"][id_]["rank"],
+                    "pre_diversification_rank": fused["ranks"][id_]["pre_diversification_rank"],
+                    "rrf_score": scores[id_],
+                    "channels": provenance[id_],
+                }
+                for id_ in chosen
+            ],
+        }
         return dict(summary=f"{len(ordered)} ranked candidates in a bounded retrieval window", findings=[
             {**self.public_item(actor,project,app,lookup[id_],excerpts),"retrieval":provenance[id_],"rrf_score":scores[id_]} for id_ in chosen],
+            retrieval_summary=retrieval_summary,
             total=len(ordered), total_is_candidate_window=True, next_offset=offset+limit if offset+limit<len(ordered) else None,
             limitations=limitations, neural=neural, resource=f"originspan://{project}/{app}/{analysis}/report")
 
