@@ -40,6 +40,21 @@ python scripts/benchmark_impact.py --mode git --counts 20 100 500 4999
 
 The [harness](../scripts/benchmark_impact.py) generates one short SELECT per file and one migration in disposable repositories. It records elapsed wall time and samples memory approximately every 20 ms. Short peaks can be missed and shared pages may be counted twice. Shared-worker load, process startup and warm filesystem caches affect measurements. Two index runs and five Git samples per size are insufficient for tail-latency estimates. This does not measure large mixed-language projects, correctness on real repositories, hosted concurrency, model inference or production capacity.
 
+## Summarize repeated runs
+
+Save the harness output as JSON lines or pipe it directly to the standard-library reader.
+Use one object per line. The arrays under Raw measurements group the records for display.
+
+```sh
+python scripts/benchmark_impact.py --mode git --counts 20 100 | python scripts/summarize_impact.py
+python scripts/summarize_impact.py tests/fixtures/impact_samples.jsonl
+```
+
+The second command reproduces the [synthetic example table](../tests/fixtures/impact_summary.md).
+The reader pools samples by query count and operation, even across repeated environment headers.
+Combine only comparable runs. Each row shows the sample count, median and range in seconds,
+and the largest sampled peak in MiB. The reader rejects other unit labels and omits tail percentiles.
+
 ## Raw measurements
 
 Each sample is [seconds, peak MiB]. Analysis pairs are [files, evidence count]. Blocks follow table order.

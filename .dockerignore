@@ -1,10 +1,87 @@
-.venv
-.diamond
-.runtime
-artifacts
-.git
-__pycache__
-*.egg-info
-dist
+# Default-deny Docker build context: only reviewed source and build inputs
+# may enter the local Docker context. Synthetic or real env files, keys,
+# local state, and customer/pilot workspace data are excluded automatically.
+**
 
-.originspan/
+# Runtime and packaging inputs (Dockerfile, Dockerfile.render, Dockerfile.render-semantic, Dockerfile.package)
+!pyproject.toml
+!README_PYPI.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!requirements-semantic-tested.txt
+!src/originspan/*.py
+!src/diamond_mcp/*.py
+!src/diamond_mcp/offline/*.py
+!src/diamond_mcp/viewer/index.html
+!demo/BANK_OF_ANTHOS_LICENSE
+!demo/bank-of-anthos.zip
+!demo/source.json
+!.container-build/*.whl
+
+# Test target and render validation inputs (Dockerfile test target)
+!tests/*.py
+!tests/fixtures/impact_samples.jsonl
+!tests/fixtures/impact_summary.md
+!tests/fixtures/mcp_tool_contract_v1.json
+!scripts/*.py
+!scripts/verify_viewer_state.mjs
+!render.yaml
+!Dockerfile.render
+!evaluations/fixtures/ambiguous/dictionary.md
+!evaluations/fixtures/ambiguous/unknown.py
+!evaluations/fixtures/ambiguous/contract/model.py
+!evaluations/fixtures/ambiguous/customer/model.py
+!evaluations/fixtures/ambiguous/logging/trace.py
+
+# An allowlisted file pattern also matches a directory with the same name,
+# and Docker would then send that directory's whole subtree. Exclude
+# descendants of every allowlisted file so only the file itself is admitted.
+# Wildcard patterns use /* rather than /**: after an earlier wildcard, a
+# trailing ** compiles to .*, which does not match a newline in a child name.
+# Denying the direct child makes every descendant inherit that denial.
+pyproject.toml/**
+README_PYPI.md/**
+LICENSE/**
+THIRD_PARTY_NOTICES.md/**
+requirements-semantic-tested.txt/**
+src/originspan/*.py/*
+src/diamond_mcp/*.py/*
+src/diamond_mcp/offline/*.py/*
+src/diamond_mcp/viewer/index.html/**
+demo/BANK_OF_ANTHOS_LICENSE/**
+demo/bank-of-anthos.zip/**
+demo/source.json/**
+.container-build/*.whl/*
+tests/*.py/*
+tests/fixtures/impact_samples.jsonl/**
+tests/fixtures/impact_summary.md/**
+tests/fixtures/mcp_tool_contract_v1.json/**
+scripts/*.py/*
+scripts/verify_viewer_state.mjs/**
+render.yaml/**
+Dockerfile.render/**
+evaluations/fixtures/ambiguous/dictionary.md/**
+evaluations/fixtures/ambiguous/unknown.py/**
+evaluations/fixtures/ambiguous/contract/model.py/**
+evaluations/fixtures/ambiguous/customer/model.py/**
+evaluations/fixtures/ambiguous/logging/trace.py/**
+
+# Exclude generated caches, bytecode, and build metadata inside allowlisted trees
+**/__pycache__
+**/__pycache__/**
+**/*.py[cod]
+**/*.egg-info
+**/*.egg-info/**
+**/.pytest_cache
+**/.pytest_cache/**
+
+# Exclude nested secrets, credentials, local state, and private data inside allowlisted trees
+**/.*
+**/*.env
+**/*.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.sqlite*
+**/*.db

@@ -58,6 +58,17 @@ The preview reads Git objects without switching branches. Use a complete local c
 
 Embedded application queries, JPA bindings, dynamic SQL, general dependency traversal and runtime checks are outside this preview. The existing review command retains its knowledge-review behavior.
 
+### Add a GitHub Actions job summary
+
+From a checkout with both commits available, save the Git preview and append a summary to the current step.
+
+```sh
+originspan impact --base origin/main --head HEAD --format json > impact.json
+python scripts/impact_job_summary.py < impact.json >> "$GITHUB_STEP_SUMMARY"
+```
+
+For a local preview, omit the redirection to `GITHUB_STEP_SUMMARY`. The formatter uses only the Python standard library. It shows the compared revisions, the migration, the total finding count and the first five distinct file and line pairs. It counts every gap by reason, even when there are no findings. Check the full JSON for the remaining locations. Findings and gaps are advisory. Invalid input exits with status 2 before writing a summary.
+
 ## Contributor baseline
 
 Initial source revision 044ad2046ee898fbfcbbc77ff647218ffac5fd7f. Use Python 3.12 and the repository test extra. Run the focused check with `python -m pytest -q tests/test_sql_impact.py` and the complete suite with `python -m pytest -q`. Record environment, revision and any skips separately. For each new pattern include a true match, unrelated object, ambiguous case and exact location check. Track changes in #154.

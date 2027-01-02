@@ -1,8 +1,10 @@
-"""Synthetic SQL lineage fixtures for aliases, CTEs, CASE and UNION ALL.
+"""Synthetic SQL lineage fixtures for aliases, CTEs, CASE, UNION ALL and UPDATE FROM.
 
 Every table, column and value in this module is invented for parser testing.
 No database is contacted and no statement is executed.
 """
+
+import pytest
 
 from diamond_mcp.sql_intelligence import analyze_sql
 
@@ -200,3 +202,39 @@ def test_union_all_keeps_both_branch_sources():
         "orders.customer_name", "refunds.customer_name"]
     assert all(row["status"] == "AST_CONFIRMED" for row in lineage.values())
     assert all(row["statement"] == 0 for row in lineage.values())
+
+
+@pytest.mark.parametrize(
+    "assignment, sources, status",
+    [
+        pytest.param("s.cost", ["supplies.cost"], "AST_CONFIRMED", id="source-column"),
+        pytest.param("0", ["unresolved"], "UNRESOLVED", id="scalar"),
+    ],
+)
+def test_update_from_separates_set_sources_from_predicates(assignment, sources, status):
+    result = analyze_sql(
+        f"""
+        UPDATE inventory SET price = {assignment}
+        FROM supplies AS s JOIN depots AS d ON d.id = s.depot_id
+        WHERE inventory.code = s.sku
+        """,
+        schema={
+            "inventory": {"code": "INT", "price": "DECIMAL"},
+            "supplies": {"cost": "DECIMAL", "sku": "INT", "depot_id": "INT"},
+            "depots": {"id": "INT"},
+        },
+    )
+
+    assert result["status"] == "parsed"
+    assert result["statement_kinds"] == ["UPDATE"]
+    assert result["write_targets"] == ["inventory"]
+    assert result["outputs"] == ["price"]
+    (value,) = result["value_lineage"]
+    assert value["output"] == "price"
+    assert value["sources"] == sources
+    assert value["status"] == status
+    predicates = [(row["kind"], row["fields"]) for row in result["predicate_dependencies"]]
+    assert sorted(predicates) == [
+        ("JOIN", ["d.id", "s.depot_id"]),
+        ("WHERE", ["inventory.code", "s.sku"]),
+    ]

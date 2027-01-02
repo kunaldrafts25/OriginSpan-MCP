@@ -1,0 +1,30 @@
+{
+  "contract_version": 1,
+  "tools": {
+    "get_session_context": {"required": [], "types": {}},
+    "discover_application": {"required": ["application_name", "project_id"], "types": {"application_name": "string", "limit": "integer", "offset": "integer", "project_id": "string", "question": "string", "topic": "string"}},
+    "list_applications": {"required": ["project_id"], "types": {"project_id": "string"}},
+    "register_application": {"required": ["name", "project_id"], "types": {"local_path": ["null", "string"], "name": "string", "project_id": "string"}},
+    "import_snapshot": {"required": ["application_id", "project_id", "zip_base64"], "types": {"application_id": "string", "project_id": "string", "zip_base64": "string"}},
+    "import_public_github": {"required": ["application_id", "commit", "project_id", "repository"], "types": {"application_id": "string", "commit": "string", "project_id": "string", "repository": "string"}},
+    "start_analysis": {"required": ["application_id", "project_id"], "types": {"application_id": "string", "project_id": "string"}},
+    "list_analyses": {"required": ["application_id", "project_id"], "types": {"application_id": "string", "limit": "integer", "offset": "integer", "project_id": "string"}},
+    "get_analysis": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string"}},
+    "cancel_analysis": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string"}},
+    "search_findings": {"required": ["analysis_id", "application_id", "project_id", "query"], "types": {"analysis_id": "string", "application_id": "string", "excerpts": "boolean", "limit": "integer", "mode": "string", "offset": "integer", "project_id": "string", "query": "string"}},
+    "get_evidence": {"required": ["analysis_id", "application_id", "evidence_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "evidence_id": "string", "excerpts": "boolean", "project_id": "string"}},
+    "get_semantic_context": {"required": ["analysis_id", "application_id", "project_id", "question"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string", "question": "string"}},
+    "validate_suggestions": {"required": ["analysis_id", "application_id", "project_id", "suggestions"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string", "suggestions": "array"}},
+    "record_suggestions": {"required": ["analysis_id", "application_id", "project_id", "suggestions"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string", "suggestions": "array"}},
+    "get_graph": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "focus": ["null", "string"], "limit": "integer", "offset": "integer", "project_id": "string"}},
+    "get_change_impact": {"required": ["analysis_id", "application_id", "evidence_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "depth": "integer", "evidence_id": "string", "project_id": "string"}},
+    "discover_demographic_fields": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string", "question": "string"}},
+    "list_sql_queries": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "limit": "integer", "offset": "integer", "project_id": "string"}},
+    "get_architecture": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "level": "string", "limit": "integer", "offset": "integer", "project_id": "string", "service": ["null", "string"]}},
+    "get_discovery_coverage": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "limit": "integer", "offset": "integer", "project_id": "string"}},
+    "get_sql_lineage": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "dialect": "string", "project_id": "string", "query_id": ["null", "string"], "sql": ["null", "string"]}},
+    "get_complete_discovery": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string", "section_limit": "integer"}},
+    "get_discovery_section": {"required": ["analysis_id", "application_id", "project_id", "section"], "types": {"analysis_id": "string", "application_id": "string", "limit": "integer", "offset": "integer", "project_id": "string", "section": "string"}},
+    "get_discovery_report": {"required": ["analysis_id", "application_id", "project_id"], "types": {"analysis_id": "string", "application_id": "string", "project_id": "string"}}
+  }
+}

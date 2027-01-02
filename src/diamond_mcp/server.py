@@ -64,6 +64,7 @@ def create_server(engine: Engine, local_actor: Actor | None = None, verifier=Non
             if getenv("DIAMOND_LOG_JSON","false").lower()=="true":
                 import sys
                 sys.stderr.write(json.dumps(dict(event="discovery_tool",operation=operation,request_id=request_id,status=result["status"]))+"\n")
+                sys.stderr.flush()
             if as_resource or getenv("ORIGINSPAN_MCP_OUTPUT", "chat")=="json":
                 return result
             return tool_result(operation,result)
